@@ -16,7 +16,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget curl unzip zip xz-utils brotli android-sdk-libsparse-utils e2fsprogs python3 git
+          sudo apt-get install -y wget curl unzip zip xz-utils gzip brotli android-sdk-libsparse-utils e2fsprogs python3 git
 
       - name: Download 32-bit tools (magiskboot, sdat2img)
         run: |
@@ -24,7 +24,7 @@ jobs:
           GH="github"
           RAW="raw.githubusercontent"
           
-          # 1. Скачиваем Magisk v28.1 и достаём 32-bit magiskboot
+          # 1. Magisk v28.1 -> 32-bit magiskboot
           U1="topjohnwu"
           R1="Magisk"
           V1="v28.1"
@@ -32,29 +32,32 @@ jobs:
           unzip -j magisk.apk "lib/armeabi-v7a/libmagiskboot.so" -d template/bin/
           mv template/bin/libmagiskboot.so template/bin/magiskboot
           
-          # 2. Скачиваем sdat2img.py
+          # 2. sdat2img.py
           U2="xpirt"
           R2="sdat2img"
           wget -q -O template/bin/sdat2img "https://${RAW}.com/${U2}/${R2}/master/${R2}.py"
           
-          # 3. Скачиваем статический 32-bit brotli для TWRP
-          U3="eraselk"
-          R3="brotli-static"
-          wget -q -O template/bin/brotli "https://${RAW}.com/${U3}/${R3}/main/arm/brotli" || true
-          
           chmod +x template/bin/*
           ls -lh template/bin/
 
-      - name: Download latest 32-bit LineageOS 21 GSI (arm_bvN)
+      - name: Download latest 32-bit LineageOS 21 GSI (a64_bvN)
         run: |
           SF="sourceforge"
-          RSS="https://${SF}.net/projects/andyyan-gsi/rss?path=/lineage-21-td"
-          FILE=$(curl -sL -A "Mozilla/5.0" "$RSS" | grep -oE "lineage-21\.0-[0-9]+-UNOFFICIAL-arm_bvN\.img\.xz" | sort -u | tail -n 1)
+          FOLDER="projects/andyyan-gsi/files/lineage-21-td/History"
+          RSS="https://${SF}.net/projects/andyyan-gsi/rss?path=/lineage-21-td/History"
+          FILE=$(curl -sL -A "Mozilla/5.0" "$RSS" | grep -oE "lineage-21\.0-[0-9]+-UNOFFICIAL-a64_bvN\.img\.(gz|xz)" | sort -u | tail -n 1)
           echo "Found file: $FILE"
           [ -z "$FILE" ] && exit 1
-          DL_URL="https://${SF}.net/projects/andyyan-gsi/files/lineage-21-td/${FILE}/download"
-          wget -q --show-progress -O system.img.xz "$DL_URL"
-          xz -d system.img.xz
+          DL_URL="https://${SF}.net/${FOLDER}/${FILE}/download"
+          wget -q --show-progress -O "system_archive" "$DL_URL"
+          if [[ "$FILE" == *.gz ]]; then
+            mv system_archive system.img.gz
+            gunzip -f system.img.gz
+          else
+            mv system_archive system.img.xz
+            xz -d -f system.img.xz
+          fi
+          ls -lh system.img
 
       - name: Shrink system.img and convert to Brotli (.dat.br)
         run: |
