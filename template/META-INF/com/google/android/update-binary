@@ -1,0 +1,118 @@
+#!/sbin/sh
+OUTFD=/proc/self/fd/$2
+ZIPFILE="$3"
+
+ui_print() {
+  echo "ui_print $1" > "$OUTFD"
+  echo "ui_print" > "$OUTFD"
+}
+
+ui_print "========================================="
+ui_print "  Universal ARM32 LineageOS 21 Installer "
+ui_print "========================================="
+
+# 1. Проверка архитектуры
+ARCH=$(getprop ro.product.cpu.abi)
+DEVICE=$(getprop ro.product.device)
+ui_print "- Device: $DEVICE ($ARCH)"
+
+case "$ARCH" in
+  armeabi*|arm) ;;
+  *)
+    ui_print "! ERROR: Only 32-bit ARM devices supported!"
+    exit 1
+    ;;
+esac
+
+# 2. Распаковка инструментов
+TMP=/tmp/los21_install
+rm -rf "$TMP" && mkdir -p "$TMP"
+cd "$TMP"
+unzip -o "$ZIPFILE" "bin/*" "system.new.dat.br" "system.transfer.list" "system.patch.dat" -d "$TMP" >/dev/null
+chmod +x "$TMP/bin/"*
+
+# 3. Автопоиск разделов в /dev/block
+find_block() {
+  for name in "$@"; do
+    for path in /dev/block/bootdevice/by-name /dev/block/platform/*/by-name /dev/block/platform/*/*/by-name /dev/block/by-name; do
+      if [ -e "$path/$name" ]; then
+        readlink -f "$path/$name"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+BOOT_BLK=$(find_block boot BOOT boot_a)
+SYS_BLK=$(find_block system SYSTEM system_a)
+
+ui_print "- Boot block: $BOOT_BLK"
+ui_print "- System block: $SYS_BLK"
+
+if [ -z "$BOOT_BLK" ] || [ -z "$SYS_BLK" ]; then
+  ui_print "! ERROR: Cannot detect boot or system partition!"
+  exit 1
+fi
+
+# 4. Умный патчинг boot.img через magiskboot (как Magisk)
+ui_print "- Patching boot image (disabling dm-verity/AVB)..."
+mkdir -p "$TMP/boot" && cd "$TMP/boot"
+dd if="$BOOT_BLK" of=boot.img bs=4096
+"$TMP/bin/magiskboot" unpack boot.img
+
+# Отключаем verity и forceencrypt в fstab внутри ramdisk
+if [ -f ramdisk.cpio ]; then
+  "$TMP/bin/magiskboot" cpio ramdisk.cpio "extract" >/dev/null 2>&1
+  for f in fstab.*; do
+    if [ -f "$f" ]; then
+      sed -i 's/,verify//g; s/verify,//g; s/verify//g' "$f"
+      sed -i 's/forceencrypt=/encryptable=/g; s/forcefdeorfbe=/encryptable=/g' "$f"
+      "$TMP/bin/magiskboot" cpio ramdisk.cpio "add 0644 $f $f" >/dev/null 2>&1
+    fi
+  done
+fi
+
+# Патчим dtb/kernel от проверок AVB
+for dt in dtb kernel_dtb extra; do
+  [ -f "$dt" ] && "$TMP/bin/magiskboot" dtb "$dt" patch >/dev/null 2>&1
+done
+
+"$TMP/bin/magiskboot" repack boot.img new-boot.img
+if [ -f new-boot.img ]; then
+  dd if=new-boot.img of="$BOOT_BLK" bs=4096
+  ui_print "- Boot patched and flashed successfully!"
+else
+  ui_print "! Warning: Boot repack skipped, keeping original."
+fi
+
+# 5. Распаковка и запись 32-bit system
+ui_print "- Decompressing and flashing system..."
+cd "$TMP"
+umount /system >/dev/null 2>&1
+"$TMP/bin/brotli" -d system.new.dat.br -o system.new.dat
+"$TMP/bin/sdat2img" system.transfer.list system.new.dat system.img
+dd if=system.img of="$SYS_BLK" bs=4M
+e2fsck -fy "$SYS_BLK" >/dev/null 2>&1
+resize2fs "$SYS_BLK" >/dev/null 2>&1
+
+# 6. Адаптация build.prop под ОЗУ (low_ram)
+ui_print "- Adapting system properties for hardware..."
+mkdir -p /system
+mount -t ext4 "$SYS_BLK" /system
+MEM_KB=$(grep MemTotal /proc/meminfo | awk '{print $2}')
+PROP_FILE="/system/system/build.prop"
+[ ! -f "$PROP_FILE" ] && PROP_FILE="/system/build.prop"
+
+if [ -f "$PROP_FILE" ] && [ "$MEM_KB" -lt 2500000 ]; then
+  ui_print "- RAM <= 2GB detected: enabling low_ram optimizations"
+  echo "ro.config.low_ram=true" >> "$PROP_FILE"
+  echo "ro.lmk.critical_upgrade=true" >> "$PROP_FILE"
+fi
+
+umount /system >/dev/null 2>&1
+rm -rf "$TMP"
+ui_print "========================================="
+ui_print "  Done! Reboot system now.               "
+ui_print "========================================="
+exit 0

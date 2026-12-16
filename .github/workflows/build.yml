@@ -1,0 +1,64 @@
+name: Build Universal ARM32 LineageOS 21
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget unzip zip xz-utils brotli android-sdk-libsparse-utils e2fsprogs python3 git
+
+      - name: Download 32-bit tools (magiskboot, brotli, sdat2img)
+        run: |
+          mkdir -p template/bin
+          wget -q -O magisk.apk "https://github.com"
+          unzip -j magisk.apk "lib/armeabi-v7a/libmagiskboot.so" -d template/bin/
+          mv template/bin/libmagiskboot.so template/bin/magiskboot
+          
+          # Статический 32-bit brotli для TWRP
+          wget -q -O template/bin/brotli "https://github.com"
+          
+          # Конвертер sdat2img
+          wget -q -O template/bin/sdat2img "https://githubusercontent.com"
+          chmod +x template/bin/*
+
+      - name: Download latest 32-bit LineageOS 21 GSI (arm_bvN)
+        run: |
+          URL=$(curl -sL "https://sourceforge.net" | grep -oE "https://sourceforge\.net/projects/andyyan-gsi/files/lineage-21-td/lineage-21\.0-[0-9]+-UNOFFICIAL-arm_bvN\.img\.xz/download" | head -n 1)
+          echo "Downloading: $URL"
+          wget -O system.img.xz "$URL"
+          xz -d system.img.xz
+
+      - name: Shrink system.img and convert to Brotli (.dat.br)
+        run: |
+          e2fsck -fy system.img || true
+          resize2fs -M system.img
+          img2simg system.img system_sparse.img
+          git clone --depth=1 https://github.com
+          python3 img2sdat/img2sdat.py system_sparse.img -o template/ -v 4 -p system
+          brotli -q 6 template/system.new.dat -o template/system.new.dat.br
+          rm -f template/system.new.dat system.img system_sparse.img
+
+      - name: Pack Universal TWRP ZIP
+        run: |
+          cd template
+          zip -r0 ../LineageOS-21.0-Universal-ARM32-TWRP.zip .
+          cd ..
+          ls -lh LineageOS-21.0-Universal-ARM32-TWRP.zip
+
+      - name: Upload to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Universal ARM32 LineageOS 21 (Build #${{ github.run_number }})
+          files: LineageOS-21.0-Universal-ARM32-TWRP.zip
