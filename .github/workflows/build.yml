@@ -16,30 +16,18 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget curl unzip zip gzip brotli android-sdk-libsparse-utils e2fsprogs python3 git zstd binutils
+          sudo apt-get install -y wget unzip zip gzip xz-utils e2fsprogs
 
-      - name: Download 32-bit tools (magiskboot, brotli)
+      - name: Download 32-bit magiskboot
         run: |
           mkdir -p template/bin
           GH="github"
-          
-          # 1. Magisk v28.1 -> 32-bit magiskboot
           U1="topjohnwu"
           R1="Magisk"
           V1="v28.1"
           wget -q -O magisk.apk "https://${GH}.com/${U1}/${R1}/releases/download/${V1}/${R1}-${V1}.apk"
           unzip -j magisk.apk "lib/armeabi-v7a/libmagiskboot.so" -d template/bin/
           mv template/bin/libmagiskboot.so template/bin/magiskboot
-          
-          # 2. 32-bit brotli из репозитория Termux arm
-          TMX="packages.termux.dev"
-          IDX="apt/termux-main/dists/stable/main/binary-arm/Packages"
-          DEB_PATH=$(curl -sL "https://${TMX}/${IDX}" | grep -E "^Filename: pool/main/b/brotli/brotli_.*_arm\.deb" | awk '{print $2}' | tail -n 1)
-          wget -q -O brotli.deb "https://${TMX}/apt/termux-main/${DEB_PATH}"
-          ar x brotli.deb
-          tar -xf data.tar.* ./data/data/com.termux/files/usr/bin/brotli 2>/dev/null || tar -xf data.tar.* data/data/com.termux/files/usr/bin/brotli
-          find . -name brotli -type f -exec mv {} template/bin/brotli \;
-          
           chmod +x template/bin/*
           ls -lh template/bin/
 
@@ -51,18 +39,14 @@ jobs:
           gunzip -f system.img.gz
           ls -lh system.img
 
-      - name: Shrink system.img and convert to Brotli (.dat.br)
+      - name: Shrink and compress system.img.xz
         run: |
           e2fsck -fy system.img || true
           resize2fs -M system.img
-          img2simg system.img system_sparse.img
-          GH="github"
-          U4="xpirt"
-          R4="img2sdat"
-          git clone --depth=1 "https://${GH}.com/${U4}/${R4}.git"
-          python3 img2sdat/img2sdat.py system_sparse.img -o template/ -v 4 -p system
-          brotli -q 6 template/system.new.dat -o template/system.new.dat.br
-          rm -f template/system.new.dat system.img system_sparse.img
+          truncate -s %4096 system.img
+          xz -6 -T0 system.img
+          mv system.img.xz template/
+          ls -lh template/system.img.xz
 
       - name: Pack Universal TWRP ZIP
         run: |
