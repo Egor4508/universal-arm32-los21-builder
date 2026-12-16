@@ -16,9 +16,9 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget curl unzip zip xz-utils gzip brotli android-sdk-libsparse-utils e2fsprogs python3 git
+          sudo apt-get install -y wget curl unzip zip gzip brotli android-sdk-libsparse-utils e2fsprogs python3 git zstd binutils
 
-      - name: Download 32-bit tools (magiskboot, sdat2img)
+      - name: Download 32-bit tools (magiskboot, brotli, sdat2img)
         run: |
           mkdir -p template/bin
           GH="github"
@@ -37,26 +37,27 @@ jobs:
           R2="sdat2img"
           wget -q -O template/bin/sdat2img "https://${RAW}.com/${U2}/${R2}/master/${R2}.py"
           
+          # 3. Статический 32-bit brotli для TWRP (из репозитория Termux arm)
+          TMX="packages.termux.dev"
+          IDX="apt/termux-main/dists/stable/main/binary-arm/Packages"
+          DEB_PATH=$(curl -sL "https://${TMX}/${IDX}" | grep -E "^Filename: pool/main/b/brotli/brotli_.*_arm\.deb" | awk '{print $2}' | tail -n 1)
+          wget -q -O brotli.deb "https://${TMX}/apt/termux-main/${DEB_PATH}"
+          ar x brotli.deb
+          tar -xf data.tar.* ./data/data/com.termux/files/usr/bin/brotli 2>/dev/null || tar -xf data.tar.* data/data/com.termux/files/usr/bin/brotli
+          find . -name brotli -type f -exec mv {} template/bin/brotli \;
+          
           chmod +x template/bin/*
           ls -lh template/bin/
 
-      - name: Download latest 32-bit LineageOS 21 GSI (a64_bvN)
+      - name: Download 32-bit LineageOS 21 GSI (a64_bvN-vndklite)
         run: |
           SF="sourceforge"
-          FOLDER="projects/andyyan-gsi/files/lineage-21-td/History"
-          RSS="https://${SF}.net/projects/andyyan-gsi/rss?path=/lineage-21-td/History"
-          FILE=$(curl -sL -A "Mozilla/5.0" "$RSS" | grep -oE "lineage-21\.0-[0-9]+-UNOFFICIAL-a64_bvN\.img\.(gz|xz)" | sort -u | tail -n 1)
-          echo "Found file: $FILE"
-          [ -z "$FILE" ] && exit 1
+          FOLDER="projects/andyyan-gsi/files/lineage-21-td"
+          FILE="lineage-21.0-20250621-UNOFFICIAL-a64_bvN-vndklite.img.gz"
           DL_URL="https://${SF}.net/${FOLDER}/${FILE}/download"
-          wget -q --show-progress -O "system_archive" "$DL_URL"
-          if [[ "$FILE" == *.gz ]]; then
-            mv system_archive system.img.gz
-            gunzip -f system.img.gz
-          else
-            mv system_archive system.img.xz
-            xz -d -f system.img.xz
-          fi
+          echo "Downloading: $DL_URL"
+          wget -q --show-progress -O system.img.gz "$DL_URL"
+          gunzip -f system.img.gz
           ls -lh system.img
 
       - name: Shrink system.img and convert to Brotli (.dat.br)
