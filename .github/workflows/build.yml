@@ -48,11 +48,11 @@ jobs:
       - name: Download latest 32-bit LineageOS 21 GSI (arm_bvN)
         run: |
           SF="sourceforge"
-          P1="projects/andyyan-gsi/files/lineage-21-td"
-          PAGE="https://${SF}.net/${P1}/"
-          FILE=$(curl -sL "$PAGE" | grep -oE "lineage-21\.0-[0-9]+-UNOFFICIAL-arm_bvN\.img\.xz" | sort -u | tail -n 1)
+          RSS="https://${SF}.net/projects/andyyan-gsi/rss?path=/lineage-21-td"
+          FILE=$(curl -sL -A "Mozilla/5.0" "$RSS" | grep -oE "lineage-21\.0-[0-9]+-UNOFFICIAL-arm_bvN\.img\.xz" | sort -u | tail -n 1)
           echo "Found file: $FILE"
-          DL_URL="https://${SF}.net/${P1}/${FILE}/download"
+          [ -z "$FILE" ] && exit 1
+          DL_URL="https://${SF}.net/projects/andyyan-gsi/files/lineage-21-td/${FILE}/download"
           wget -q --show-progress -O system.img.xz "$DL_URL"
           xz -d system.img.xz
 
