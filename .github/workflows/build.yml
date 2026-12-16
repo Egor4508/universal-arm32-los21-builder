@@ -18,11 +18,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y wget curl unzip zip gzip brotli android-sdk-libsparse-utils e2fsprogs python3 git zstd binutils
 
-      - name: Download 32-bit tools (magiskboot, brotli, sdat2img)
+      - name: Download 32-bit tools (magiskboot, brotli)
         run: |
           mkdir -p template/bin
           GH="github"
-          RAW="raw.githubusercontent"
           
           # 1. Magisk v28.1 -> 32-bit magiskboot
           U1="topjohnwu"
@@ -32,12 +31,7 @@ jobs:
           unzip -j magisk.apk "lib/armeabi-v7a/libmagiskboot.so" -d template/bin/
           mv template/bin/libmagiskboot.so template/bin/magiskboot
           
-          # 2. sdat2img.py
-          U2="xpirt"
-          R2="sdat2img"
-          wget -q -O template/bin/sdat2img "https://${RAW}.com/${U2}/${R2}/master/${R2}.py"
-          
-          # 3. Статический 32-bit brotli для TWRP (из репозитория Termux arm)
+          # 2. 32-bit brotli из репозитория Termux arm
           TMX="packages.termux.dev"
           IDX="apt/termux-main/dists/stable/main/binary-arm/Packages"
           DEB_PATH=$(curl -sL "https://${TMX}/${IDX}" | grep -E "^Filename: pool/main/b/brotli/brotli_.*_arm\.deb" | awk '{print $2}' | tail -n 1)
@@ -49,14 +43,11 @@ jobs:
           chmod +x template/bin/*
           ls -lh template/bin/
 
-      - name: Download 32-bit LineageOS 21 GSI (a64_bvN-vndklite)
+      - name: Download GSI from base-gsi release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SF="sourceforge"
-          FOLDER="projects/andyyan-gsi/files/lineage-21-td"
-          FILE="lineage-21.0-20250621-UNOFFICIAL-a64_bvN-vndklite.img.gz"
-          DL_URL="https://${SF}.net/${FOLDER}/${FILE}/download"
-          echo "Downloading: $DL_URL"
-          wget -q --show-progress -O system.img.gz "$DL_URL"
+          gh release download base-gsi -p "*.img.gz" -O system.img.gz
           gunzip -f system.img.gz
           ls -lh system.img
 

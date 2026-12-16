@@ -28,7 +28,7 @@ esac
 TMP=/tmp/los21_install
 rm -rf "$TMP" && mkdir -p "$TMP"
 cd "$TMP"
-unzip -o "$ZIPFILE" "bin/*" "system.new.dat.br" "system.transfer.list" "system.patch.dat" -d "$TMP" >/dev/null
+unzip -o "$ZIPFILE" "bin/*" "system.new.dat.br" "system.transfer.list" -d "$TMP" >/dev/null
 chmod +x "$TMP/bin/"*
 
 # 3. Автопоиск разделов в /dev/block
@@ -55,13 +55,12 @@ if [ -z "$BOOT_BLK" ] || [ -z "$SYS_BLK" ]; then
   exit 1
 fi
 
-# 4. Умный патчинг boot.img через magiskboot (как Magisk)
+# 4. Умный патчинг boot.img через magiskboot
 ui_print "- Patching boot image (disabling dm-verity/AVB)..."
 mkdir -p "$TMP/boot" && cd "$TMP/boot"
 dd if="$BOOT_BLK" of=boot.img bs=4096
 "$TMP/bin/magiskboot" unpack boot.img
 
-# Отключаем verity и forceencrypt в fstab внутри ramdisk
 if [ -f ramdisk.cpio ]; then
   "$TMP/bin/magiskboot" cpio ramdisk.cpio "extract" >/dev/null 2>&1
   for f in fstab.*; do
@@ -73,7 +72,6 @@ if [ -f ramdisk.cpio ]; then
   done
 fi
 
-# Патчим dtb/kernel от проверок AVB
 for dt in dtb kernel_dtb extra; do
   [ -f "$dt" ] && "$TMP/bin/magiskboot" dtb "$dt" patch >/dev/null 2>&1
 done
@@ -86,13 +84,29 @@ else
   ui_print "! Warning: Boot repack skipped, keeping original."
 fi
 
-# 5. Распаковка и запись 32-bit system
-ui_print "- Decompressing and flashing system..."
+# 5. Распаковка Brotli и запись блоков прямо в раздел system
+ui_print "- Decompressing system.new.dat.br..."
 cd "$TMP"
 umount /system >/dev/null 2>&1
 "$TMP/bin/brotli" -d system.new.dat.br -o system.new.dat
-"$TMP/bin/sdat2img" system.transfer.list system.new.dat system.img
-dd if=system.img of="$SYS_BLK" bs=4M
+
+ui_print "- Writing system blocks to $SYS_BLK..."
+awk -F' ' '
+NR > 4 && ($1 == "new") {
+  split($2, ranges, ",");
+  n = ranges[1];
+  for (i = 2; i <= n; i += 2) {
+    start = ranges[i];
+    end = ranges[i+1];
+    count = end - start;
+    cmd = sprintf("dd if=system.new.dat of=%s bs=4096 skip=%d seek=%d count=%d conv=notrunc 2>/dev/null", blk, dat_pos, start, count);
+    system(cmd);
+    dat_pos += count;
+  }
+}
+' blk="$SYS_BLK" system.transfer.list
+
+rm -f system.new.dat
 e2fsck -fy "$SYS_BLK" >/dev/null 2>&1
 resize2fs "$SYS_BLK" >/dev/null 2>&1
 
